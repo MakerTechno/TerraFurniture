@@ -47,20 +47,30 @@ public abstract class BaseSittableBE<T extends BaseSittableBE<T>> extends BlockE
      * @apiNote 无需空值检查，但注意外部必须实现{@link #tickAtServer}才能保证及时解除占用状态。
      */
     public InteractionResult useAct(Level level, BlockPos pos, Player player) {
-        if (this.sit != null) return InteractionResult.PASS;
-
-        this.delayer = 0;
-        this.sit = new RideableEntityNull(TFEntities.NULL_RIDE.get(), level, this.worldPosition);
-        this.sit.setPos((double)pos.getX() + 0.5, (double)pos.getY() + getYSvOffset(), (double)pos.getZ() + 0.5);
-        level.addFreshEntity(this.sit);
-        if (!player.startRiding(this.sit, true)) {
-            player.displayClientMessage(Component.translatable("msg.terra_furniture.sit"), true);
-            this.sit.remove(Entity.RemovalReason.DISCARDED);
-            this.sit = null;
+        if (level.isClientSide || isRemoved() || getPassenger() != null)
             return InteractionResult.PASS;
-        } else {
-            return InteractionResult.SUCCESS;
-        }
+        if (trySit(player)) return InteractionResult.SUCCESS;
+        player.displayClientMessage(Component.translatable("msg.terra_furniture.sit"), true);
+        return InteractionResult.PASS;
+    }
+
+    public boolean trySit(Entity passenger) {
+        Level level = this.level;
+        if (level == null || level.isClientSide || isRemoved() || passenger.level() != level
+                || !passenger.isAlive() || passenger.isPassenger() || getPassenger() != null)
+            return false;
+        if (sit != null) cleanSeat();
+
+        delayer = 0;
+        RideableEntityNull seat = new RideableEntityNull(TFEntities.NULL_RIDE.get(), level, worldPosition);
+        seat.setPos(worldPosition.getX() + 0.5, worldPosition.getY() + getYSvOffset(), worldPosition.getZ() + 0.5);
+        sit = seat;
+        boolean mounted = level.addFreshEntity(seat) && sit == seat && !seat.isRemoved()
+                && passenger.startRiding(seat, true);
+        if (mounted && !seat.isRemoved() && sit == seat) return true;
+        if (sit == seat) cleanSeat();
+        else seat.discard();
+        return false;
     }
 
     /**
@@ -82,10 +92,15 @@ public abstract class BaseSittableBE<T extends BaseSittableBE<T>> extends BlockE
      * 仅应从乘坐实体调用此方法，方块交互不需要使用手动清除。
      */
     public void cleanSeat() {
-        if (this.sit != null) {
-            this.sit.remove(Entity.RemovalReason.DISCARDED);
-            this.sit = null;
-        }
+        RideableEntityNull seat = sit;
+        sit = null;
+        if (seat != null) seat.discard();
+    }
+
+    @Override
+    public void setRemoved() {
+        super.setRemoved();
+        if (level != null && !level.isClientSide) cleanSeat();
     }
 
     /**

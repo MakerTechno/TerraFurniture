@@ -59,11 +59,12 @@ public class RideableEntityNull extends PortVehicleEntity implements IPortEntity
     @Override
     public void tick() {
         super.tick();
+        if (level().isClientSide || isRemoved()) return;
         BlockEntity blockEntity = level().getBlockEntity(blockEntityPos);
-        if (!(blockEntity instanceof BaseSittableBE<?> cast)) {
-            this.remove(RemovalReason.DISCARDED);
-        } else {
-            if (canAddPassenger(this)) cast.cleanSeat();
+        if (!(blockEntity instanceof BaseSittableBE<?> seat) || seat.getSit() != this) {
+            discard();
+        } else if (!isVehicle()) {
+            seat.cleanSeat();
         }
     }
 
