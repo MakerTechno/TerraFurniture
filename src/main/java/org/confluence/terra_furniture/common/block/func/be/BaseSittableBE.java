@@ -48,33 +48,29 @@ public abstract class BaseSittableBE<T extends BaseSittableBE<T>> extends BlockE
      * @apiNote 无需空值检查，但注意外部必须实现{@link #tickAtServer}才能保证及时解除占用状态。
      */
     public InteractionResult useAct(Level level, BlockPos pos, Player player) {
-        if (level.isClientSide || isRemoved()) {
+        if (level.isClientSide || isRemoved() || getPassenger() != null)
             return InteractionResult.PASS;
-        }
-        if (sit != null && sit.isRemoved()) {
-            cleanSeat();
-        }
-        if (sit != null) {
-            return InteractionResult.PASS;
-        }
+        if (trySit(player)) return InteractionResult.SUCCESS;
+        player.displayClientMessage(Component.translatable("msg.terra_furniture.sit"), true);
+        return InteractionResult.PASS;
+    }
+
+    public boolean trySit(Entity passenger) {
+        Level level = this.level;
+        if (level == null || level.isClientSide || isRemoved() || passenger.level() != level
+                || !passenger.isAlive() || passenger.isPassenger() || getPassenger() != null)
+            return false;
+        if (sit != null) cleanSeat();
 
         delayer = 0;
         RideableEntityNull seat = new RideableEntityNull(TFEntities.NULL_RIDE.get(), level, worldPosition);
-        seat.setPos(pos.getX() + 0.5, pos.getY() + getYSvOffset(), pos.getZ() + 0.5);
+        seat.setPos(worldPosition.getX() + 0.5, worldPosition.getY() + getYSvOffset(), worldPosition.getZ() + 0.5);
         sit = seat;
-        // Entity spawn and mount events may remove the block or replace its seat.
-        boolean mounted = level.addFreshEntity(seat) && sit == seat && !seat.isRemoved()
-                && player.startRiding(seat, true);
-        if (!mounted || seat.isRemoved() || sit != seat) {
-            player.displayClientMessage(Component.translatable("msg.terra_furniture.sit"), true);
-            if (sit == seat) {
-                cleanSeat();
-            } else {
-                seat.discard();
-            }
-            return InteractionResult.PASS;
-        }
-        return InteractionResult.SUCCESS;
+        boolean mounted = level.addFreshEntity(seat) && sit == seat && !seat.isRemoved() && passenger.startRiding(seat, true);
+        if (mounted && !seat.isRemoved() && sit == seat) return true;
+        if (sit == seat) cleanSeat();
+        else seat.discard();
+        return false;
     }
 
     /**
